@@ -445,6 +445,7 @@ private struct AddSourceMenu: View {
                     studio.addVideoSource(.image(path: url.path), name: url.deletingPathExtension().lastPathComponent)
                 }
             }
+            Button("Text") { studio.addVideoSource(.text(TextStyle())) }
             Button("Camera / Capture Card") {
                 studio.addVideoSource(.camera(deviceID: studio.cameras.first?.id ?? ""))
             }

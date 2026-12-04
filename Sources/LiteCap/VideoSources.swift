@@ -71,6 +71,7 @@ class VideoSource: NSObject, @unchecked Sendable {
         switch config.kind {
         case .display, .window: return ScreenSource(config: config, fps: fps, canvas: canvas)
         case .camera: return CameraSource(config: config, fps: fps, canvas: canvas)
+        case .text: return TextSource(config: config, fps: fps, canvas: canvas)
         case .image: return ImageSource(config: config, fps: fps, canvas: canvas)
         case .browser: return BrowserSource(config: config, fps: fps, canvas: canvas)
         }
@@ -317,6 +318,88 @@ final class ImageSource: VideoSource {
     }
 
     override func stop() { clearFrame() }
+}
+
+// MARK: - Text
+
+/// Renders a text overlay once per change (no per-frame cost).
+final class TextSource: VideoSource {
+    override func start() {
+        guard case .text(let style) = config.kind else { return }
+        DispatchQueue.main.async { [self] in
+            guard let buffer = Self.render(style) else {
+                setStatus("Couldn't draw the text")
+                return
+            }
+            publish(buffer)
+        }
+    }
+
+    override func stop() { clearFrame() }
+
+    static func render(_ style: TextStyle) -> CVPixelBuffer? {
+        var font = NSFont(name: style.font, size: style.size) ?? NSFont.systemFont(ofSize: style.size)
+        if style.bold { font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = style.alignment == "center" ? .center : (style.alignment == "right" ? .right : .left)
+        var attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor(hex: style.color) ?? .white,
+            .paragraphStyle: paragraph
+        ]
+        if style.outline {
+            attributes[.strokeColor] = NSColor(hex: style.outlineColor) ?? .black
+            attributes[.strokeWidth] = -4.0 // negative = fill and stroke
+        }
+        let text = NSAttributedString(string: style.text.isEmpty ? " " : style.text, attributes: attributes)
+        let bounds = text.boundingRect(with: NSSize(width: 7680, height: 4320),
+                                       options: [.usesLineFragmentOrigin, .usesFontLeading])
+        let pad = ceil(style.size * 0.15)
+        let width = max(2, Int(ceil(bounds.width) + pad * 2)) & ~1
+        let height = max(2, Int(ceil(bounds.height) + pad * 2)) & ~1
+        guard let buffer = PixelBuffers.make(width: width, height: height) else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let context = CGContext(
+            data: CVPixelBufferGetBaseAddress(buffer), width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return nil }
+        context.clear(CGRect(x: 0, y: 0, width: width, height: height))
+        if let background = style.background, let color = NSColor(hex: background) {
+            context.setFillColor(color.cgColor)
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        text.draw(with: NSRect(x: pad, y: pad, width: CGFloat(width) - pad * 2, height: CGFloat(height) - pad * 2),
+                  options: [.usesLineFragmentOrigin, .usesFontLeading])
+        NSGraphicsContext.restoreGraphicsState()
+        return buffer
+    }
+}
+
+extension NSColor {
+    /// "#RRGGBB" or "#RRGGBBAA".
+    convenience init?(hex: String) {
+        var value = hex.trimmingCharacters(in: .whitespaces)
+        if value.hasPrefix("#") { value.removeFirst() }
+        guard value.count == 6 || value.count == 8, let number = UInt64(value, radix: 16) else { return nil }
+        let hasAlpha = value.count == 8
+        let r = Double((number >> (hasAlpha ? 24 : 16)) & 0xFF) / 255
+        let g = Double((number >> (hasAlpha ? 16 : 8)) & 0xFF) / 255
+        let b = Double((number >> (hasAlpha ? 8 : 0)) & 0xFF) / 255
+        let a = hasAlpha ? Double(number & 0xFF) / 255 : 1
+        self.init(srgbRed: r, green: g, blue: b, alpha: a)
+    }
+
+    var hexString: String {
+        let c = usingColorSpace(.sRGB) ?? self
+        let parts = [c.redComponent, c.greenComponent, c.blueComponent, c.alphaComponent].map { Int(round($0 * 255)) }
+        return parts[3] == 255
+            ? String(format: "#%02X%02X%02X", parts[0], parts[1], parts[2])
+            : String(format: "#%02X%02X%02X%02X", parts[0], parts[1], parts[2], parts[3])
+    }
 }
 
 enum PixelBuffers {

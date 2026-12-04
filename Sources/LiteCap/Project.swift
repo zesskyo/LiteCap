@@ -27,6 +27,7 @@ enum VideoSourceKind: Codable, Equatable {
     case browser(url: String, width: Int, height: Int, css: String, fps: Int)
     case image(path: String)
     case camera(deviceID: String)
+    case text(TextStyle)
 
     var typeName: String {
         switch self {
@@ -35,6 +36,7 @@ enum VideoSourceKind: Codable, Equatable {
         case .browser: return "Browser"
         case .image: return "Image"
         case .camera: return "Camera / Capture Card"
+        case .text: return "Text"
         }
     }
 
@@ -45,10 +47,27 @@ enum VideoSourceKind: Codable, Equatable {
         case .browser: return "globe"
         case .image: return "photo"
         case .camera: return "video"
+        case .text: return "textformat"
         }
     }
 
     static let defaultBrowserCSS = "body { background-color: rgba(0, 0, 0, 0); margin: 0px auto; overflow: hidden; }"
+}
+
+/// A text overlay's content and look.
+struct TextStyle: Codable, Equatable {
+    var text = "Text"
+    var font = "Helvetica Neue"
+    var size = 72.0
+    var bold = true
+    /// "#RRGGBB" or "#RRGGBBAA".
+    var color = "#FFFFFF"
+    var outline = true
+    var outlineColor = "#000000"
+    /// "left", "center" or "right".
+    var alignment = "left"
+    /// Box behind the text, or nil for none.
+    var background: String?
 }
 
 struct VideoSourceConfig: Codable, Identifiable, Equatable {

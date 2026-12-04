@@ -80,6 +80,26 @@ private struct KindEditor: View {
     @EnvironmentObject var studio: Studio
     @Binding var config: VideoSourceConfig
 
+    static let fontFamilies = NSFontManager.shared.availableFontFamilies
+
+    /// Binding to one field of a text source's style.
+    private func text<T>(_ style: TextStyle, _ field: WritableKeyPath<TextStyle, T>) -> Binding<T> {
+        Binding(get: { style[keyPath: field] }, set: { value in
+            var s = style
+            s[keyPath: field] = value
+            config.kind = .text(s)
+        })
+    }
+
+    /// Binding between a "#RRGGBB(AA)" field and a color picker.
+    private func color(_ style: TextStyle, _ field: WritableKeyPath<TextStyle, String>) -> Binding<Color> {
+        Binding(get: { Color(nsColor: NSColor(hex: style[keyPath: field]) ?? .white) }, set: { value in
+            var s = style
+            s[keyPath: field] = NSColor(value).hexString
+            config.kind = .text(s)
+        })
+    }
+
     var body: some View {
         switch config.kind {
         case .display(let id):
@@ -153,6 +173,52 @@ private struct KindEditor: View {
                     let panel = NSOpenPanel()
                     panel.allowedContentTypes = [.image]
                     if panel.runModal() == .OK, let url = panel.url { config.kind = .image(path: url.path) }
+                }
+            }
+        case .text(let style):
+            Row(label: "Text") {
+                TextEditor(text: text(style, \.text))
+                    .font(.body)
+                    .frame(width: 300, height: 64)
+                    .overlay(Rectangle().stroke(Color.gray.opacity(0.4)))
+            }
+            Row(label: "Font") {
+                Picker("", selection: text(style, \.font)) {
+                    if !Self.fontFamilies.contains(style.font) { Text(style.font).tag(style.font) }
+                    ForEach(Self.fontFamilies, id: \.self) { Text($0).tag($0) }
+                }
+                .labelsHidden().frame(width: 220)
+                Toggle("Bold", isOn: text(style, \.bold))
+            }
+            Row(label: "Size") {
+                TextField("", value: text(style, \.size), format: plainDecimal).frame(width: 70)
+                Text("px").foregroundStyle(.secondary)
+            }
+            Row(label: "Color") {
+                ColorPicker("", selection: color(style, \.color), supportsOpacity: true).labelsHidden()
+                Toggle("Outline", isOn: text(style, \.outline))
+                if style.outline {
+                    ColorPicker("", selection: color(style, \.outlineColor), supportsOpacity: false).labelsHidden()
+                }
+            }
+            Row(label: "Align") {
+                Picker("", selection: text(style, \.alignment)) {
+                    Text("Left").tag("left")
+                    Text("Center").tag("center")
+                    Text("Right").tag("right")
+                }
+                .labelsHidden().pickerStyle(.radioGroup).horizontalRadioGroupLayout()
+            }
+            Row(label: "Background") {
+                Toggle("", isOn: Binding(
+                    get: { style.background != nil },
+                    set: { on in var s = style; s.background = on ? "#000000B0" : nil; config.kind = .text(s) }
+                )).labelsHidden()
+                if style.background != nil {
+                    ColorPicker("", selection: Binding(
+                        get: { Color(nsColor: NSColor(hex: style.background ?? "") ?? .black) },
+                        set: { var s = style; s.background = NSColor($0).hexString; config.kind = .text(s) }
+                    ), supportsOpacity: true).labelsHidden()
                 }
             }
         case .camera(let deviceID):

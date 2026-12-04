@@ -126,6 +126,42 @@ final class Studio: ObservableObject {
     @Published private(set) var apps: [PickerItem] = []
     @Published private(set) var audioInputs: [PickerItem] = []
     @Published private(set) var cameras: [PickerItem] = []
+    @Published private(set) var outputDevices: [OutputDevice] = []
+
+    // MARK: Projector audio
+    private let projectorAudio = ProjectorAudio()
+    private var projectorOpen = false
+    private var projectorAudioWanted: Bool { projectorOpen && (project.projectorAudioTrack ?? 0) > 0 }
+
+    func setProjectorOpen(_ open: Bool) {
+        projectorOpen = open
+        if open { outputDevices = AudioDevices.outputs() }
+        updateActive()
+        syncProjectorAudio()
+    }
+
+    /// The device Projector audio plays to: the chosen one, else BlackHole if installed.
+    var projectorOutput: OutputDevice? {
+        outputDevices.first { $0.id == project.projectorOutputUID } ?? AudioDevices.defaultProjectorOutput(outputDevices)
+    }
+
+    private func syncProjectorAudio() {
+        guard projectorAudioWanted, let track = project.projectorAudioTrack else {
+            audio.setProjectorFeed(track: nil, ring: nil)
+            projectorAudio.stop()
+            return
+        }
+        guard let device = projectorOutput else {
+            message = "Projector audio: choose an output in Settings → General (or install BlackHole)."
+            return
+        }
+        do {
+            try projectorAudio.start(on: device)
+            audio.setProjectorFeed(track: track, ring: projectorAudio.ring)
+        } catch {
+            message = "Projector audio couldn't use \(device.name): \(error.localizedDescription)"
+        }
+    }
 
     let meters = MeterStore()
     let stats = LiveStats()
@@ -207,7 +243,7 @@ final class Studio: ObservableObject {
     private func updateActive() {
         // Hidden preview = low-power mode: the mixer only runs when live or when monitoring.
         let monitoring = project.audioSources.contains { $0.monitor }
-        let wantAudio = isLive || monitoring || (windowClients > 0 && !previewHidden)
+        let wantAudio = isLive || monitoring || projectorAudioWanted || (windowClients > 0 && !previewHidden)
         if wantAudio != isAudioActive {
             isAudioActive = wantAudio
             if wantAudio { audio.start() } else { audio.stop() }
@@ -339,6 +375,10 @@ final class Studio: ObservableObject {
             isNormalizing = false
         }
         scheduleSave()
+        if old.projectorAudioTrack != project.projectorAudioTrack || old.projectorOutputUID != project.projectorOutputUID {
+            updateActive()
+            syncProjectorAudio()
+        }
         if old.audioSources != project.audioSources {
             audio.sync(project.audioSources)
             updateActive() // monitoring on/off can start or stop the mixer
@@ -880,6 +920,7 @@ final class Studio: ObservableObject {
         cameras = AVCaptureDevice.DiscoverySession(
             deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera], mediaType: .video, position: .unspecified
         ).devices.map { PickerItem(id: $0.uniqueID, title: $0.localizedName) }
+        outputDevices = AudioDevices.outputs()
     }
 
     // MARK: - Recording

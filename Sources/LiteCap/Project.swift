@@ -187,6 +187,10 @@ struct Project: Codable, Equatable {
     var stream = StreamSettings()
     /// 0 = off, 1…6 = hear that track's mix on your output device.
     var listenTrack = 0
+    /// Track played to `projectorOutputUID` while the Projector is open (nil/0 = off).
+    var projectorAudioTrack: Int?
+    /// Output device for Projector audio (nil = BlackHole if installed).
+    var projectorOutputUID: String?
 
     static let trackCount = 6
 

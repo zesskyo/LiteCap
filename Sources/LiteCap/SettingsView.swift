@@ -186,9 +186,27 @@ private struct VideoSettingsTab: View {
 
 private struct GeneralTab: View {
     @EnvironmentObject var updater: Updater
+    @EnvironmentObject var studio: Studio
 
     var body: some View {
         Form {
+            Picker("Projector audio", selection: Binding(
+                get: { studio.project.projectorAudioTrack ?? 0 },
+                set: { studio.project.projectorAudioTrack = $0 == 0 ? nil : $0 }
+            )) {
+                Text("Off").tag(0)
+                ForEach(1...Project.trackCount, id: \.self) { Text("\($0)").tag($0) }
+            }
+            .help("Plays this track while the Projector is open, so a window share can carry it")
+            Picker("Projector output", selection: Binding(
+                get: { studio.projectorOutput?.id ?? "" },
+                set: { studio.project.projectorOutputUID = $0.isEmpty ? nil : $0 }
+            )) {
+                if studio.projectorOutput == nil { Text("None").tag("") }
+                ForEach(studio.outputDevices) { Text($0.name).tag($0.id) }
+            }
+            .disabled((studio.project.projectorAudioTrack ?? 0) == 0)
+            Divider()
             if updater.isAvailable {
                 Toggle("Check for updates automatically", isOn: Binding(
                     get: { updater.automaticallyChecks },

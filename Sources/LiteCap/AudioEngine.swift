@@ -113,9 +113,19 @@ final class AudioEngine: @unchecked Sendable {
     func removeConsumer(_ id: UUID) { _ = consumerLock.withLock { consumers.removeValue(forKey: id) } }
 
     private func deliver(track: Int, _ buffer: AVAudioPCMBuffer, _ when: AVAudioTime) {
-        let handlers = consumerLock.withLock { Array(consumers.values) }
+        let (handlers, projector) = consumerLock.withLock { (Array(consumers.values), projectorFeed) }
+        if let projector, projector.track == track { projector.ring.write(buffer) }
         guard !handlers.isEmpty, let copy = buffer.deepCopy() else { return }
         handlers.forEach { $0(track, copy, when) }
+    }
+
+    /// Sends one track's mix to the Projector's audio output (nil = off).
+    private var projectorFeed: (track: Int, ring: AudioRing)?
+
+    func setProjectorFeed(track: Int?, ring: AudioRing?) {
+        consumerLock.withLock {
+            if let track, let ring { projectorFeed = (track, ring) } else { projectorFeed = nil }
+        }
     }
 
     // MARK: Listening

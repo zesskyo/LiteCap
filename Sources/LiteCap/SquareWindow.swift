@@ -256,11 +256,13 @@ extension AppWindows {
         }
         projector?.makeKeyAndOrderFront(nil)
         NSApp.activate()
+        studio.setProjectorOpen(true)
     }
 
     static func closeProjector() {
         guard let window = projector else { return }
         projector = nil
+        studio?.setProjectorOpen(false)
         window.orderOut(nil)
         window.contentView = nil // tears down the view, so video stops if nothing else needs it
     }

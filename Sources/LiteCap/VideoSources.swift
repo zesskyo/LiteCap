@@ -324,18 +324,64 @@ final class ImageSource: VideoSource {
 
 /// Renders a text overlay once per change (no per-frame cost).
 final class TextSource: VideoSource {
+    /// Checks a text file for changes once a second (cheap; works with editors that replace files).
+    private var watcher: Timer?
+    private var fileStamp: Date?
+
     override func start() {
-        guard case .text(let style) = config.kind else { return }
         DispatchQueue.main.async { [self] in
-            guard let buffer = Self.render(style) else {
-                setStatus("Couldn't draw the text")
-                return
-            }
-            publish(buffer)
+            refresh(force: true)
+            watch()
         }
     }
 
-    override func stop() { clearFrame() }
+    override func stop() {
+        DispatchQueue.main.async { [self] in
+            watcher?.invalidate()
+            watcher = nil
+        }
+        clearFrame()
+    }
+
+    /// Redraw in place (no flicker) instead of stopping and starting.
+    override func apply(_ newConfig: VideoSourceConfig) {
+        guard newConfig != config else { return }
+        replaceConfig(newConfig)
+        DispatchQueue.main.async { [self] in
+            fileStamp = nil
+            refresh(force: true)
+            watch()
+        }
+    }
+
+    private func watch() {
+        watcher?.invalidate()
+        watcher = nil
+        guard case .text(let style) = config.kind, style.file != nil else { return }
+        watcher = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            self?.refresh(force: false)
+        }
+    }
+
+    private func refresh(force: Bool) {
+        guard case .text(var style) = config.kind else { return }
+        if let path = style.file {
+            guard let stamp = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date,
+                  let contents = (try? String(contentsOfFile: path, encoding: .utf8))
+                      ?? (try? String(contentsOfFile: path, encoding: .macOSRoman)) else {
+                setStatus("Text file not found")
+                return
+            }
+            if !force && stamp == fileStamp { return }
+            fileStamp = stamp
+            style.text = contents.trimmingCharacters(in: .newlines)
+        }
+        guard let buffer = Self.render(style) else {
+            setStatus("Couldn't draw the text")
+            return
+        }
+        publish(buffer)
+    }
 
     static func render(_ style: TextStyle) -> CVPixelBuffer? {
         var font = NSFont(name: style.font, size: style.size) ?? NSFont.systemFont(ofSize: style.size)

@@ -68,6 +68,8 @@ struct TextStyle: Codable, Equatable {
     var alignment = "left"
     /// Box behind the text, or nil for none.
     var background: String?
+    /// Read the text from this file instead (re-read when it changes), or nil to use `text`.
+    var file: String?
 }
 
 struct VideoSourceConfig: Codable, Identifiable, Equatable {
